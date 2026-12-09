@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora 50/30/20</title>
+<style>body{font-family:sans-serif;max-width:40rem;margin:1rem auto;padding:0 1rem}input,button{font-size:1.1rem;padding:.4rem}td,th{padding:.2rem .6rem;text-align:left}</style>
+</head><body>
+<h1>Calculadora 50/30/20</h1>
+<p>Escribe tu ingreso neto mensual en euros (por ejemplo 1850 o 1.850,50). El cálculo se hace en tu dispositivo: no se envía ni se guarda nada.</p>
+<p><label for="ingreso">Ingreso neto mensual</label> <input id="ingreso" type="text" inputmode="decimal" autocomplete="off"> <button id="calcular" type="button">Calcular</button></p>
+<div id="resultado" aria-live="polite"></div>
+<p>El 50/30/20 y el desglose por partidas son supuestos orientativos de la regla, no datos oficiales. Contenido informativo, no es asesoramiento financiero.</p>
+<p>Declaración de IA: este texto y esta herramienta se han elaborado con ayuda de inteligencia artificial y no han sido revisados por un profesional financiero.</p>
+<script>
+/* Calculadora 50/30/20. Funciones puras, sin red, sin cookies, sin almacenamiento. Todo en centimos enteros. */
+(function (raiz) {
+  "use strict";
+  var MAX = 100000000; // 1.000.000,00 euros al mes: por encima se rechaza por error de escritura
+
+  // Devuelve centimos enteros o null si la entrada no es un importe valido y no negativo.
+  function leerImporte(texto) {
+    if (typeof texto !== "string") return null;
+    var t = texto.replace(/\s|€|eur(os)?$/gi, "");
+    if (!/^\d[\d.,]*$/.test(t)) return null; // rechaza vacio, letras, signo menos o mas
+    var coma = t.lastIndexOf(","), punto = t.lastIndexOf(".");
+    var ent, dec = "";
+    if (coma >= 0 && punto >= 0) {
+      var sep = Math.max(coma, punto);
+      ent = t.slice(0, sep); dec = t.slice(sep + 1);
+      var otro = coma > punto ? "." : ",";
+      if (ent.indexOf(coma > punto ? "," : ".") >= 0) return null; // dos separadores decimales
+      ent = ent.split(otro).join("");
+    } else if (coma >= 0 || punto >= 0) {
+      var s = coma >= 0 ? "," : ".";
+      var partes = t.split(s);
+      if (partes.length > 2 || (partes.length === 2 && partes[1].length === 3 && s === ".")) {
+        // varios separadores o un punto con tres cifras detras: miles (1.800 o 1.234.567)
+        if (!/^\d{1,3}(\.\d{3})+$/.test(t) && s === ".") return null;
+        if (s === ",") return null;
+        ent = t.split(".").join("");
+      } else { ent = partes[0]; dec = partes[1] || ""; }
+    } else { ent = t; }
+    if (!/^\d+$/.test(ent) || (dec !== "" && !/^\d{1,2}$/.test(dec))) return null;
+    var cent = parseInt(ent, 10) * 100 + (dec === "" ? 0 : parseInt((dec + "0").slice(0, 2), 10));
+    if (!isFinite(cent) || cent > MAX) return null;
+    return cent;
+  }
+
+  // Reparte `total` centimos segun pesos enteros; el resto va a la ultima partida, asi la suma es exacta.
+  function repartirPesos(total, pesos) {
+    var suma = pesos.reduce(function (a, b) { return a + b; }, 0), acum = 0;
+    return pesos.map(function (p, i) {
+      if (i === pesos.length - 1) return total - acum;
+      var v = Math.round(total * p / suma); acum += v; return v;
+    });
+  }
+
+  var PARTIDAS = {
+    necesidades: [["Vivienda (alquiler o hipoteca, comunidad, IBI)", 45], ["Suministros (luz, agua, gas, internet, móvil)", 15],
+                  ["Alimentación y hogar", 25], ["Transporte y seguros", 15]],
+    deseos: [["Ocio y restaurantes", 40], ["Suscripciones y tecnología", 15], ["Ropa y cuidado personal", 20], ["Viajes y escapadas", 25]],
+    ahorro: [["Fondo de emergencia", 50], ["Ahorro o inversión a largo plazo", 30], ["Deudas: pagos extra", 20]]
+  };
+
+  // Entrada: texto. Salida: {ok:false,error} o {ok:true, ingresos, grupos:[{clave,nombre,pct,total,partidas:[{nombre,cent}]}]} (centimos).
+  function calcular(texto) {
+    var c = leerImporte(texto);
+    if (c === null) return { ok: false, error: "Escribe un importe en euros, sin signo negativo (por ejemplo 1850 o 1.850,50)." };
+    var n = Math.round(c * 50 / 100), d = Math.round(c * 30 / 100), a = c - n - d;
+    var tot = { necesidades: n, deseos: d, ahorro: a };
+    var nombres = { necesidades: "Necesidades", deseos: "Deseos", ahorro: "Ahorro y deudas" };
+    var pct = { necesidades: 50, deseos: 30, ahorro: 20 };
+    var grupos = ["necesidades", "deseos", "ahorro"].map(function (k) {
+      var pesos = PARTIDAS[k].map(function (p) { return p[1]; }), cents = repartirPesos(tot[k], pesos);
+      return { clave: k, nombre: nombres[k], pct: pct[k], total: tot[k],
+               partidas: PARTIDAS[k].map(function (p, i) { return { nombre: p[0], cent: cents[i] }; }) };
+    });
+    return { ok: true, ingresos: c, grupos: grupos };
+  }
+
+  function eur(cent) {
+    var e = Math.floor(cent / 100), r = cent % 100;
+    return String(e).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + (r < 10 ? "0" : "") + r + " €";
+  }
+
+  var API = { leerImporte: leerImporte, calcular: calcular, eur: eur, repartirPesos: repartirPesos };
+  if (typeof module !== "undefined" && module.exports) module.exports = API; else raiz.Calc5030 = API;
+})(typeof window !== "undefined" ? window : this);
+
+document.getElementById("calcular").addEventListener("click", function () {
+  var txt = document.getElementById("ingreso").value.replace(/\s*(€|eur|euros)?\s*$/i, "").replace(/^\s+/, ""), out = document.getElementById("resultado");
+  out.textContent = "";
+  if (!/^(\d+([.,]\d{1,2})?|\d{1,3}(\.\d{3})+(,\d{1,2})?)$/.test(txt)) { out.textContent = "Importe no válido. Usa formatos como 1850, 1850,50 o 1.850,50."; return; }
+  var r = Calc5030.calcular(txt);
+  if (!r.ok) { out.textContent = r.error; return; }
+  var h = "<h2>Ingreso: " + Calc5030.eur(r.ingresos) + "</h2>";
+  r.grupos.forEach(function (g) {
+    h += "<h3>" + g.nombre + " (" + g.pct + " %): " + Calc5030.eur(g.total) + "</h3><table>";
+    g.partidas.forEach(function (p) { h += "<tr><td>" + p.nombre + "</td><td>" + Calc5030.eur(p.cent) + "</td></tr>"; });
+    h += "</table>";
+  });
+  out.innerHTML = h;
+});
+</script>
+</body></html>
